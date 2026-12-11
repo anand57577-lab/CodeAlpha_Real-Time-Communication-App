@@ -123,7 +123,7 @@ Replace the example Render host with your deployed backend URL. These `VITE_` va
 The [frontend/vercel.json](./frontend/vercel.json) rewrite supports direct navigation to client-side routes. Configure a reachable PostgreSQL database and SMTP service. Use Cloudinary or persistent storage for uploads. WebRTC uses peer-to-peer connections; configure TURN for restrictive networks. The current mesh implementation is not an SFU and may not scale well to large meetings.
 
 AUTHOR:
-S ANAND
-CSE Student
-KARE
-sanandportfolio.netlify.app
+- S ANAND
+- CSE Student
+- KARE
+- sanandportfolio.netlify.app
