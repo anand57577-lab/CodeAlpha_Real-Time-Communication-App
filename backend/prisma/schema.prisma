@@ -1,0 +1,454 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ConversationType {
+  DIRECT
+  GROUP
+}
+
+enum ConversationRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum MessageType {
+  TEXT
+  IMAGE
+  FILE
+  SYSTEM
+}
+
+enum DeliveryStatus {
+  SENT
+  DELIVERED
+  READ
+}
+
+enum MeetingStatus {
+  CREATED
+  ACTIVE
+  ENDED
+}
+
+enum MeetingRole {
+  HOST
+  CO_HOST
+  PARTICIPANT
+}
+
+enum WaitingStatus {
+  WAITING
+  ADMITTED
+  REJECTED
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+}
+
+enum MeetingChatScope {
+  EVERYONE
+  PRIVATE
+  ANNOUNCEMENT
+}
+
+enum WhiteboardOpType {
+  DRAW
+  ERASE
+  LINE
+  SHAPE
+  TEXT
+  CLEAR
+}
+
+model User {
+  id           String    @id @default(cuid())
+  name         String
+  email        String    @unique
+  passwordHash String
+  isVerified   Boolean   @default(false)
+  isOnline     Boolean   @default(false)
+  lastSeenAt   DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  profile               UserProfile?
+  emailVerifications    EmailVerification[]
+  refreshTokens         RefreshToken[]
+  passwordResetTokens   PasswordResetToken[]
+  uploadedFiles         UploadedFile[]
+  createdConversations  Conversation[]         @relation("ConversationCreator")
+  conversationMembers   ConversationMember[]
+  sentMessages          Message[]              @relation("MessageSender")
+  messageReceipts       MessageReceipt[]
+  hostedMeetings        Meeting[]              @relation("MeetingHost")
+  meetingParticipants   MeetingParticipant[]
+  waitingRoomEntries    MeetingWaitingRoom[]   @relation("WaitingUser")
+  waitingRoomDecisions  MeetingWaitingRoom[]   @relation("WaitingDecider")
+  sentInvitations       MeetingInvitation[]    @relation("InvitationSender")
+  receivedInvitations   MeetingInvitation[]    @relation("InvitationReceiver")
+  sentMeetingChats      MeetingChatMessage[]   @relation("MeetingChatSender")
+  receivedMeetingChats  MeetingChatMessage[]   @relation("MeetingChatRecipient")
+  whiteboardSessions    WhiteboardSession[]    @relation("WhiteboardOwner")
+  whiteboardOperations  WhiteboardOperation[]
+  meetingFiles          MeetingFile[]
+
+  @@index([email])
+  @@index([isOnline])
+}
+
+model UserProfile {
+  id                String   @id @default(cuid())
+  userId            String   @unique
+  avatarUrl         String?
+  avatarPublicId    String?
+  jobTitle          String?
+  bio               String?
+  phone             String?
+  darkMeetingMode   Boolean  @default(false)
+  notifyMessages    Boolean  @default(true)
+  notifyMeetings    Boolean  @default(true)
+  notifyContacts    Boolean  @default(true)
+  preferredCameraId String?
+  preferredMicId    String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model EmailVerification {
+  id         String    @id @default(cuid())
+  userId     String
+  otpHash    String
+  expiresAt  DateTime
+  attempts   Int       @default(0)
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+model RefreshToken {
+  id           String    @id @default(cuid())
+  userId       String
+  tokenHash    String    @unique
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  replacedById String?
+  userAgent    String?
+  ipAddress    String?
+  createdAt    DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  otpHash   String
+  expiresAt DateTime
+  attempts  Int       @default(0)
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+model UploadedFile {
+  id           String   @id @default(cuid())
+  uploaderId   String
+  originalName String
+  mimeType     String
+  sizeBytes    Int
+  storageKey   String
+  url          String
+  isPublic     Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  uploader    User                @relation(fields: [uploaderId], references: [id], onDelete: Cascade)
+  attachments MessageAttachment[]
+
+  @@index([uploaderId, createdAt])
+}
+
+model Conversation {
+  id            String           @id @default(cuid())
+  type          ConversationType @default(DIRECT)
+  title         String?
+  avatarUrl     String?
+  createdById   String
+  lastMessageAt DateTime?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  createdBy User                 @relation("ConversationCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  members   ConversationMember[]
+  messages  Message[]
+
+  @@index([lastMessageAt])
+}
+
+model ConversationMember {
+  id             String           @id @default(cuid())
+  conversationId String
+  userId         String
+  role           ConversationRole @default(MEMBER)
+  lastReadAt     DateTime         @default(now())
+  joinedAt       DateTime         @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, userId])
+  @@index([userId])
+}
+
+model Message {
+  id             String      @id @default(cuid())
+  conversationId String
+  senderId       String
+  type           MessageType @default(TEXT)
+  content        String
+  replyToId      String?
+  editedAt       DateTime?
+  deletedAt      DateTime?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  conversation Conversation        @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User                @relation("MessageSender", fields: [senderId], references: [id], onDelete: Cascade)
+  replyTo      Message?            @relation("MessageReplies", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies      Message[]           @relation("MessageReplies")
+  attachments  MessageAttachment[]
+  receipts     MessageReceipt[]
+
+  @@index([conversationId, createdAt])
+  @@index([senderId])
+}
+
+model MessageAttachment {
+  id        String @id @default(cuid())
+  messageId String
+  fileId    String?
+  fileName  String
+  mimeType  String
+  sizeBytes Int
+  url       String
+
+  message Message       @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  file    UploadedFile? @relation(fields: [fileId], references: [id], onDelete: SetNull)
+
+  @@index([messageId])
+}
+
+model MessageReceipt {
+  id        String         @id @default(cuid())
+  messageId String
+  userId    String
+  status    DeliveryStatus @default(SENT)
+  updatedAt DateTime       @updatedAt
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId])
+  @@index([userId])
+}
+
+model Meeting {
+  id          String        @id @default(cuid())
+  meetingCode String        @unique
+  title       String
+  description String?
+  hostId      String
+  status      MeetingStatus @default(CREATED)
+  scheduledAt DateTime?
+  startedAt   DateTime?
+  endedAt     DateTime?
+  isLocked    Boolean       @default(false)
+  shareUrl    String
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  host         User                 @relation("MeetingHost", fields: [hostId], references: [id], onDelete: Cascade)
+  settings     MeetingSettings?
+  permissions  MeetingPermission?
+  participants MeetingParticipant[]
+  waitingRoom  MeetingWaitingRoom[]
+  invitations  MeetingInvitation[]
+  chatMessages MeetingChatMessage[]
+  whiteboard   WhiteboardSession?
+  files        MeetingFile[]
+
+  @@index([hostId])
+  @@index([status, createdAt])
+}
+
+model MeetingFile {
+  id         String   @id @default(cuid())
+  meetingId  String
+  uploadedBy String
+  fileName   String
+  fileType   String
+  fileSize   Int
+  storageKey String
+  url        String
+  createdAt  DateTime @default(now())
+
+  meeting Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  uploader User   @relation(fields: [uploadedBy], references: [id], onDelete: Cascade)
+
+  @@index([meetingId, createdAt])
+}
+
+model MeetingSettings {
+  id                 String   @id @default(cuid())
+  meetingId          String   @unique
+  waitingRoomEnabled Boolean  @default(false)
+  allowGuestJoin     Boolean  @default(false)
+  muteOnEntry        Boolean  @default(false)
+  videoOffOnEntry    Boolean  @default(false)
+  maxParticipants    Int      @default(16)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  meeting Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+}
+
+model MeetingPermission {
+  id               String   @id @default(cuid())
+  meetingId        String   @unique
+  allowAudio       Boolean  @default(true)
+  allowVideo       Boolean  @default(true)
+  allowScreenShare Boolean  @default(true)
+  allowWhiteboard  Boolean  @default(true)
+  allowChat        Boolean  @default(true)
+  allowFileShare   Boolean  @default(true)
+  allowPrivateChat Boolean  @default(true)
+  updatedAt        DateTime @updatedAt
+
+  meeting Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+}
+
+model MeetingParticipant {
+  id              String      @id @default(cuid())
+  meetingId       String
+  userId          String
+  role            MeetingRole @default(PARTICIPANT)
+  isMutedByHost   Boolean     @default(false)
+  canPublishAudio Boolean     @default(true)
+  canPublishVideo Boolean     @default(true)
+  canScreenShare  Boolean     @default(true)
+  canWhiteboard   Boolean     @default(true)
+  canChat         Boolean     @default(true)
+  isAudioOn       Boolean     @default(true)
+  isVideoOn       Boolean     @default(true)
+  isScreenSharing Boolean     @default(false)
+  isHandRaised    Boolean     @default(false)
+  isBanned        Boolean     @default(false)
+  joinedAt        DateTime    @default(now())
+  leftAt          DateTime?
+
+  meeting Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([meetingId, userId])
+  @@index([meetingId, leftAt])
+}
+
+model MeetingWaitingRoom {
+  id          String        @id @default(cuid())
+  meetingId   String
+  userId      String
+  status      WaitingStatus @default(WAITING)
+  requestedAt DateTime      @default(now())
+  decidedAt   DateTime?
+  decidedById String?
+
+  meeting   Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  user      User    @relation("WaitingUser", fields: [userId], references: [id], onDelete: Cascade)
+  decidedBy User?   @relation("WaitingDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+
+  @@unique([meetingId, userId])
+  @@index([meetingId, status])
+}
+
+model MeetingInvitation {
+  id           String           @id @default(cuid())
+  meetingId    String
+  inviterId    String
+  inviteeId    String?
+  inviteeEmail String?
+  status       InvitationStatus @default(PENDING)
+  createdAt    DateTime         @default(now())
+  respondedAt  DateTime?
+
+  meeting Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  inviter User    @relation("InvitationSender", fields: [inviterId], references: [id], onDelete: Cascade)
+  invitee User?   @relation("InvitationReceiver", fields: [inviteeId], references: [id], onDelete: SetNull)
+
+  @@index([meetingId])
+  @@index([inviteeId])
+}
+
+model MeetingChatMessage {
+  id          String           @id @default(cuid())
+  meetingId   String
+  senderId    String
+  recipientId String?
+  scope       MeetingChatScope @default(EVERYONE)
+  content     String
+  createdAt   DateTime         @default(now())
+
+  meeting   Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  sender    User    @relation("MeetingChatSender", fields: [senderId], references: [id], onDelete: Cascade)
+  recipient User?   @relation("MeetingChatRecipient", fields: [recipientId], references: [id], onDelete: SetNull)
+
+  @@index([meetingId, createdAt])
+}
+
+model WhiteboardSession {
+  id        String   @id @default(cuid())
+  meetingId String?  @unique
+  ownerId   String
+  title     String   @default("Untitled board")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  meeting    Meeting?              @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  owner      User                  @relation("WhiteboardOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  operations WhiteboardOperation[]
+}
+
+model WhiteboardOperation {
+  id        String           @id @default(cuid())
+  sessionId String
+  userId    String
+  seq       Int
+  type      WhiteboardOpType
+  payload   Json
+  isUndone  Boolean          @default(false)
+  createdAt DateTime         @default(now())
+
+  session WhiteboardSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  user    User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, seq])
+}
