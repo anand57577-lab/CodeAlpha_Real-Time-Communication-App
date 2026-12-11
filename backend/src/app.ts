@@ -11,6 +11,7 @@ import { uploadsRouter } from './modules/uploads/uploads.routes'
 import { usersRouter } from './modules/users/users.routes'
 import { meetingsRouter } from './modules/meetings/meetings.routes'
 import { sendSuccess } from './utils/apiResponse'
+import { AppError } from './utils/appError'
 
 export function createApp() {
   const app = express()
@@ -30,7 +31,7 @@ export function createApp() {
           callback(null, true)
           return
         }
-        callback(new Error('Not allowed by CORS'))
+        callback(AppError.forbidden('Origin is not allowed', 'CORS_ORIGIN_DENIED'))
       },
       credentials: true,
     })

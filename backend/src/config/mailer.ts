@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs'
 import nodemailer from 'nodemailer'
 import { env } from './env'
+import { AppError } from '../utils/appError'
 
 const hasSmtpConfig = Boolean(
   env.SMTP_HOST &&
@@ -36,17 +37,32 @@ export async function sendMail(params: {
   html: string
   text: string
 }): Promise<void> {
-  const info = await mailer.sendMail({
-    from: env.SMTP_FROM,
-    to: params.to,
-    subject: params.subject,
-    html: params.html,
-    text: params.text,
-  })
-
   if (!hasSmtpConfig && !env.isTest) {
-    console.info(
-      `[mailer:dev] Prepared email to ${params.to} | Subject: ${params.subject} | MessageId: ${info.messageId}`
+    throw new AppError(
+      'Email delivery is not configured. Set SMTP_HOST, SMTP_USER, and SMTP_PASS.',
+      503,
+      'EMAIL_NOT_CONFIGURED'
     )
+  }
+
+  try {
+    await mailer.sendMail({
+      from: env.SMTP_FROM,
+      to: params.to,
+      subject: params.subject,
+      html: params.html,
+      text: params.text,
+    })
+  } catch (error) {
+    const errorCode =
+      typeof error === 'object' && error !== null && 'code' in error &&
+      typeof error.code === 'string'
+        ? error.code
+        : undefined
+    console.error('[mailer] Email delivery failed', {
+      name: error instanceof Error ? error.name : 'UnknownError',
+      ...(errorCode ? { code: errorCode } : {}),
+    })
+    throw new AppError('Email delivery failed. Please try again later.', 503, 'EMAIL_DELIVERY_FAILED')
   }
 }

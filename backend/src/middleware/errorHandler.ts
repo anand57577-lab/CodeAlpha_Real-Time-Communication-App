@@ -9,7 +9,32 @@ export function notFoundHandler(req: Request, _res: Response, next: NextFunction
   next(AppError.notFound(`Route not found: ${req.method} ${req.originalUrl}`))
 }
 
-export function errorHandler(err: unknown, _req: Request, res: Response, _next: NextFunction) {
+function redactSensitiveValues(message: string) {
+  return message
+    .replace(/\b(?:postgres|postgresql):\/\/[^\s'"]+/gi, '[redacted database URL]')
+    .replace(
+      /\b(password|secret|token|authorization)(\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;]+)/gi,
+      '$1$2[redacted]'
+    )
+}
+
+function logInternalError(err: unknown, req: Request) {
+  const details = {
+    method: req.method,
+    path: req.path,
+    name: err instanceof Error ? err.name : 'UnknownError',
+    ...(err instanceof Error ? { message: redactSensitiveValues(err.message) } : {}),
+    ...(err instanceof Prisma.PrismaClientKnownRequestError
+      ? {
+          code: err.code,
+          ...(typeof err.meta?.modelName === 'string' ? { model: err.meta.modelName } : {}),
+        }
+      : {}),
+  }
+  console.error('[UnhandledError]', details)
+}
+
+export function errorHandler(err: unknown, req: Request, res: Response, _next: NextFunction) {
   if (err instanceof AppError) {
     return res.status(err.statusCode).json({
       success: false,
@@ -36,6 +61,22 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
     })
   }
 
+  const isDatabaseUnavailable =
+    (err instanceof Prisma.PrismaClientKnownRequestError &&
+      ['P1001', 'P1002', 'P1008', 'P1017'].includes(err.code)) ||
+    (err instanceof Error &&
+      err.name.startsWith('PrismaClient') &&
+      /connection.*(?:closed|kind:\s*closed|timed out|reset)|kind:\s*closed/i.test(err.message))
+
+  if (isDatabaseUnavailable) {
+    logInternalError(err, req)
+    return res.status(503).json({
+      success: false,
+      message: 'The database is temporarily unavailable. Please try again.',
+      code: 'DATABASE_UNAVAILABLE',
+    })
+  }
+
   if (err instanceof Prisma.PrismaClientKnownRequestError) {
     if (err.code === 'P2002') {
       return res.status(409).json({
@@ -45,6 +86,7 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
       })
     }
     if (err.code === 'P2025') {
+      logInternalError(err, req)
       return res.status(404).json({
         success: false,
         message: 'Requested record was not found',
@@ -53,9 +95,7 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
     }
   }
 
-  if (!env.isProduction) {
-    console.error('[UnhandledError]', err)
-  }
+  logInternalError(err, req)
 
   return res.status(500).json({
     success: false,

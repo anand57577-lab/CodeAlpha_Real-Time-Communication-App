@@ -7,6 +7,7 @@ const mockState = vi.hoisted(() => ({
   refreshTokens: new Map<string, any>(),
   passwordResets: [] as any[],
   lastMailText: '' as string,
+  userDisappearsOnUpdateMany: false,
 }))
 
 vi.mock('../src/config/mailer', () => ({
@@ -45,6 +46,24 @@ vi.mock('../src/config/db', () => {
       Object.assign(u, data)
       return u
     }),
+    updateMany: vi.fn(async ({ where, data }: any) => {
+      if (mockState.userDisappearsOnUpdateMany) {
+        mockState.userDisappearsOnUpdateMany = false
+        mockState.users.delete(where.id)
+        return { count: 0 }
+      }
+      let count = 0
+      for (const user of mockState.users.values()) {
+        if (
+          user.id === where.id &&
+          (where.isVerified === undefined || user.isVerified === where.isVerified)
+        ) {
+          Object.assign(user, data)
+          count += 1
+        }
+      }
+      return { count }
+    }),
   }
 
   const emailVerificationModel = {
@@ -71,12 +90,24 @@ vi.mock('../src/config/db', () => {
       return rec
     }),
     updateMany: vi.fn(async ({ where, data }: any) => {
+      let count = 0
       for (const v of mockState.verifications) {
-        if (v.userId === where.userId && (where.consumedAt === null ? v.consumedAt === null : true)) {
+        const idMatches = where.id?.not ? v.id !== where.id.not : where.id ? v.id === where.id : true
+        if (
+          v.userId === where.userId &&
+          idMatches &&
+          (where.consumedAt === null ? v.consumedAt === null : true)
+        ) {
           Object.assign(v, data)
+          count += 1
         }
       }
-      return { count: 1 }
+      return { count }
+    }),
+    deleteMany: vi.fn(async ({ where }: any) => {
+      const before = mockState.verifications.length
+      mockState.verifications = mockState.verifications.filter((v) => v.id !== where.id)
+      return { count: before - mockState.verifications.length }
     }),
   }
 
@@ -137,13 +168,32 @@ vi.mock('../src/config/db', () => {
       return rec
     }),
     updateMany: vi.fn(async ({ where, data }: any) => {
+      let count = 0
       for (const r of mockState.passwordResets) {
-        if (r.userId === where.userId && (where.usedAt === null ? r.usedAt === null : true)) {
+        const idMatches = where.id?.not ? r.id !== where.id.not : where.id ? r.id === where.id : true
+        if (
+          r.userId === where.userId &&
+          idMatches &&
+          (where.usedAt === null ? r.usedAt === null : true)
+        ) {
           Object.assign(r, data)
+          count += 1
         }
       }
-      return { count: 1 }
+      return { count }
     }),
+    deleteMany: vi.fn(async ({ where }: any) => {
+      const before = mockState.passwordResets.length
+      mockState.passwordResets = mockState.passwordResets.filter((r) => r.id !== where.id)
+      return { count: before - mockState.passwordResets.length }
+    }),
+  }
+
+  const transactionClient = {
+    user: userModel,
+    emailVerification: emailVerificationModel,
+    passwordResetToken: passwordResetTokenModel,
+    refreshToken: refreshTokenModel,
   }
 
   return {
@@ -152,13 +202,17 @@ vi.mock('../src/config/db', () => {
       emailVerification: emailVerificationModel,
       refreshToken: refreshTokenModel,
       passwordResetToken: passwordResetTokenModel,
-      $transaction: vi.fn(async (ops: Promise<unknown>[]) => Promise.all(ops)),
+      $transaction: vi.fn(async (operation: Promise<unknown>[] | ((tx: any) => Promise<unknown>)) =>
+        typeof operation === 'function' ? operation(transactionClient) : Promise.all(operation)
+      ),
     },
     disconnectDb: vi.fn(),
   }
 })
 
 import { createApp } from '../src/app'
+import { sendMail } from '../src/config/mailer'
+import { AppError } from '../src/utils/appError'
 
 function extractOtp(mailText: string): string {
   const match = /\b(\d{6})\b/.exec(mailText)
@@ -175,6 +229,10 @@ describe('Authentication Flow', () => {
     mockState.refreshTokens.clear()
     mockState.passwordResets.length = 0
     mockState.lastMailText = ''
+    mockState.userDisappearsOnUpdateMany = false
+    vi.mocked(sendMail).mockImplementation(async (params) => {
+      mockState.lastMailText = params.text
+    })
   })
 
   it('registers, prevents unverified login, verifies OTP, logs in, rotates refresh cookie, and detects token reuse', async () => {
@@ -266,5 +324,106 @@ describe('Authentication Flow', () => {
       .post('/api/auth/login')
       .send({ email: 'sarah@example.com', password: 'NewPassword456!' })
     expect(newLogin.status).toBe(200)
+  })
+
+  it('returns a not-found response if an unverified account disappears during registration retry', async () => {
+    await request(app)
+      .post('/api/auth/register')
+      .send({ name: 'Alex Morgan', email: 'alex@example.com', password: 'Password123!' })
+
+    mockState.userDisappearsOnUpdateMany = true
+    const retry = await request(app)
+      .post('/api/auth/register')
+      .send({ name: 'Alex Morgan', email: 'alex@example.com', password: 'Password123!' })
+
+    expect(retry.status).toBe(404)
+    expect(retry.body.code).toBe('USER_NOT_FOUND')
+  })
+
+  it('does not replace a prior verification code when email delivery fails', async () => {
+    await request(app)
+      .post('/api/auth/register')
+      .send({ name: 'Alex Morgan', email: 'alex@example.com', password: 'Password123!' })
+    const previousOtp = extractOtp(mockState.lastMailText)
+    mockState.verifications[0].createdAt = new Date(Date.now() - 61_000)
+
+    vi.mocked(sendMail).mockRejectedValueOnce(
+      new AppError('Email delivery failed. Please try again later.', 503, 'EMAIL_DELIVERY_FAILED')
+    )
+    const resend = await request(app)
+      .post('/api/auth/resend-otp')
+      .send({ email: 'alex@example.com' })
+
+    expect(resend.status).toBe(503)
+    expect(resend.body.code).toBe('EMAIL_DELIVERY_FAILED')
+    expect(mockState.verifications).toHaveLength(1)
+    expect(extractOtp(mockState.lastMailText)).toBe(previousOtp)
+  })
+
+  it('keeps resend-otp enumeration safe when the account does not exist', async () => {
+    const response = await request(app)
+      .post('/api/auth/resend-otp')
+      .send({ email: 'missing@example.com' })
+
+    expect(response.status).toBe(200)
+    expect(response.body.data.sent).toBe(true)
+    expect(mockState.lastMailText).toBe('')
+  })
+
+  it('enforces resend cooldown and accepts a new code after it expires', async () => {
+    await request(app)
+      .post('/api/auth/register')
+      .send({ name: 'Alex Morgan', email: 'alex@example.com', password: 'Password123!' })
+
+    const earlyResend = await request(app)
+      .post('/api/auth/resend-otp')
+      .send({ email: 'alex@example.com' })
+    expect(earlyResend.status).toBe(429)
+
+    mockState.verifications[0].createdAt = new Date(Date.now() - 61_000)
+    const resend = await request(app)
+      .post('/api/auth/resend-otp')
+      .send({ email: 'alex@example.com' })
+
+    expect(resend.status).toBe(200)
+    expect(mockState.verifications).toHaveLength(2)
+    expect(mockState.verifications.filter((record) => record.consumedAt === null)).toHaveLength(1)
+  })
+
+  it('rejects duplicate registration after email verification', async () => {
+    await request(app)
+      .post('/api/auth/register')
+      .send({ name: 'Alex Morgan', email: 'alex@example.com', password: 'Password123!' })
+    const otp = extractOtp(mockState.lastMailText)
+    await request(app)
+      .post('/api/auth/verify-email')
+      .send({ email: 'alex@example.com', code: otp })
+
+    const duplicate = await request(app)
+      .post('/api/auth/register')
+      .send({ name: 'Alex Morgan', email: 'alex@example.com', password: 'Password123!' })
+
+    expect(duplicate.status).toBe(409)
+    expect(duplicate.body.code).toBe('EMAIL_EXISTS')
+  })
+
+  it('leaves no active code when initial verification email delivery fails', async () => {
+    vi.mocked(sendMail).mockRejectedValueOnce(
+      new AppError('Email delivery failed. Please try again later.', 503, 'EMAIL_DELIVERY_FAILED')
+    )
+    const registration = await request(app)
+      .post('/api/auth/register')
+      .send({ name: 'Alex Morgan', email: 'alex@example.com', password: 'Password123!' })
+
+    expect(registration.status).toBe(503)
+    expect(registration.body.code).toBe('EMAIL_DELIVERY_FAILED')
+    expect(mockState.users.size).toBe(1)
+    expect(mockState.verifications).toHaveLength(0)
+
+    const resend = await request(app)
+      .post('/api/auth/resend-otp')
+      .send({ email: 'alex@example.com' })
+    expect(resend.status).toBe(200)
+    expect(mockState.verifications.filter((record) => record.consumedAt === null)).toHaveLength(1)
   })
 })
