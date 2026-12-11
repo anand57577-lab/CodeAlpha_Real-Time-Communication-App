@@ -86,11 +86,41 @@ Use `npm run prisma:migrate` for local development and `npm run prisma:deploy` f
 
 ## Deployment notes
 
-- Build and deploy the frontend and backend as separate services, and provide their respective environment variables through the hosting platform.
-- Configure `CORS_ORIGINS` as a comma-separated list of exact HTTPS origins; configure `MEETING_BASE_URL` as the public HTTPS meeting URL.
-- Provide a reachable PostgreSQL database and SMTP service. Use Cloudinary or a persistent volume for uploaded files.
-- WebRTC uses peer-to-peer connections; configure TURN for restrictive networks. The current mesh implementation is not an SFU and may not scale well to large meetings.
-- This repository does not include Docker, Compose, or provider-specific deployment manifests.
+The frontend and backend are deployed separately: the backend as a Render Web Service and the frontend as a Vercel project.
+
+### Backend on Render
+
+Create a **Web Service** for this repository and set its **Root Directory** to `backend`.
+
+| Render setting | Value |
+| --- | --- |
+| Build Command | `npm ci --include=dev && npm run prisma:generate && npm run build` |
+| Start Command | `npm run prisma:deploy && npm start` |
+| Health Check Path | `/api/health` |
+
+Add the backend settings from [backend/.env.example](./backend/.env.example) in Render's environment settings. Set `NODE_ENV=production`, use Render's provided `PORT`, and provide production values for `DATABASE_URL`, the JWT secrets, SMTP, `CORS_ORIGINS`, and `MEETING_BASE_URL`. Set `CORS_ORIGINS` to the exact Vercel production origin (no path or trailing slash), and `MEETING_BASE_URL` to that origin followed by `/meeting`.
+
+### Frontend on Vercel
+
+Import the same repository as a Vercel project and set **Root Directory** to `frontend`.
+
+| Vercel setting | Value |
+| --- | --- |
+| Install Command | `npm ci` |
+| Build Command | `npm run build` |
+| Output Directory | `dist` |
+
+Add these environment variables in the Vercel project settings for the Production environment:
+
+```text
+VITE_API_BASE_URL=https://<your-render-service>.onrender.com/api
+VITE_SOCKET_URL=https://<your-render-service>.onrender.com
+VITE_ENABLE_DEMO_MODE=false
+```
+
+Replace the example Render host with your deployed backend URL. These `VITE_` values are public and embedded at build time; redeploy after changing them. For CLI deployment, run `npx vercel` from `frontend` for a preview deployment and `npx vercel --prod` for production.
+
+The [frontend/vercel.json](./frontend/vercel.json) rewrite supports direct navigation to client-side routes. Configure a reachable PostgreSQL database and SMTP service. Use Cloudinary or persistent storage for uploads. WebRTC uses peer-to-peer connections; configure TURN for restrictive networks. The current mesh implementation is not an SFU and may not scale well to large meetings.
 
 AUTHOR:
 S ANAND
