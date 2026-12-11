@@ -17,7 +17,7 @@ export default function Contacts() {
   const [busyId, setBusyId] = useState<string | null>(null)
   const [busyAction, setBusyAction] = useState<'chat' | 'video' | null>(null)
   const navigate = useNavigate()
-  const toast = useToast()
+  const pushToast = useToast((state) => state.push)
 
   const loadContacts = useCallback(async () => {
     setLoading(true)
@@ -25,11 +25,11 @@ export default function Contacts() {
       const list = await apiRequest<User[]>('/users')
       setContacts(list)
     } catch (err) {
-      toast.push(err instanceof Error ? err.message : 'Unable to load contacts.', 'error')
+      pushToast(err instanceof Error ? err.message : 'Unable to load contacts.', 'error')
     } finally {
       setLoading(false)
     }
-  }, [toast])
+  }, [pushToast])
 
   useEffect(() => {
     loadContacts()
@@ -71,7 +71,7 @@ export default function Contacts() {
       })
       navigate(`/app/chats/${conversation.id}`)
     } catch (err) {
-      toast.push(err instanceof Error ? err.message : 'Could not open conversation.', 'error')
+      pushToast(err instanceof Error ? err.message : 'Could not open conversation.', 'error')
     } finally {
       setBusyId(null)
       setBusyAction(null)
@@ -91,7 +91,7 @@ export default function Contacts() {
       })
       navigate(`/app/meeting/${meeting.meetingCode}`)
     } catch (err) {
-      toast.push(err instanceof Error ? err.message : 'Could not start video meeting.', 'error')
+      pushToast(err instanceof Error ? err.message : 'Could not start video meeting.', 'error')
     } finally {
       setBusyId(null)
       setBusyAction(null)
@@ -110,7 +110,7 @@ export default function Contacts() {
             className="btn btn-outline"
             onClick={() => {
               navigator.clipboard?.writeText(`${window.location.origin}/register`)
-              toast.push('Registration invite link copied.')
+              pushToast('Registration invite link copied.')
             }}
           >
             <UserPlus size={17} /> Invite someone

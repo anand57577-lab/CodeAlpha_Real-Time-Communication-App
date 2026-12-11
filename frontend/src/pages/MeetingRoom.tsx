@@ -46,7 +46,7 @@ function getVideoSender(peer: RTCPeerConnection) {
 export default function MeetingRoom() {
   const { id = '' } = useParams()
   const navigate = useNavigate()
-  const toast = useToast()
+  const pushToast = useToast((state) => state.push)
   const currentUser = useAppStore((state) => state.user)
   const videoRef = useRef<HTMLVideoElement>(null)
   const localStreamRef = useRef<MediaStream | null>(null)
@@ -199,9 +199,9 @@ export default function MeetingRoom() {
     try {
       setWaitingParticipants(await apiRequest<WaitingEntry[]>(`/meetings/${id}/waiting-room`))
     } catch (error) {
-      toast.push(error instanceof Error ? error.message : 'Could not load waiting-room requests.', 'error')
+      pushToast(error instanceof Error ? error.message : 'Could not load waiting-room requests.', 'error')
     }
-  }, [id, isHost, meeting, toast])
+  }, [id, isHost, meeting, pushToast])
 
   useEffect(() => {
     if (!isHost || !meeting) return
@@ -219,7 +219,7 @@ export default function MeetingRoom() {
       const peer = createPeer(payload.participant.userId)
       peer.createOffer().then((offer) => peer.setLocalDescription(offer)).then(() => {
         socket.emit('rtc:offer', { meetingId: id, targetUserId: payload.participant.userId, sdp: peer.localDescription })
-      }).catch(() => toast.push('Could not establish a video connection.', 'error'))
+      }).catch(() => pushToast('Could not establish a video connection.', 'error'))
     }
     const onLeft = (payload: any) => {
       if (!payload?.userId) return
@@ -281,7 +281,7 @@ export default function MeetingRoom() {
         : participant))
     }
     const onEnded = () => {
-      toast.push('The host ended this meeting.', 'info')
+      pushToast('The host ended this meeting.', 'info')
       navigate('/app/meetings', { replace: true })
     }
     socket.on('meeting:participant:joined', onJoined)
@@ -302,7 +302,7 @@ export default function MeetingRoom() {
       socket.off('participant:media-state', onMediaState)
       socket.off('meeting:ended', onEnded)
     }
-  }, [createPeer, currentUser?.id, id, meeting?.status, navigate, toast])
+  }, [createPeer, currentUser?.id, id, meeting?.status, navigate, pushToast])
 
   const startMeeting = async () => {
     if (startingMeeting) return
@@ -311,7 +311,7 @@ export default function MeetingRoom() {
       await apiRequest(`/meetings/${id}/start`, { method: 'POST' })
       await requestJoin()
     } catch (error) {
-      toast.push(error instanceof Error ? error.message : 'Could not start meeting.', 'error')
+      pushToast(error instanceof Error ? error.message : 'Could not start meeting.', 'error')
     } finally {
       setStartingMeeting(false)
     }
@@ -321,7 +321,7 @@ export default function MeetingRoom() {
       await apiRequest(`/meetings/${id}/participants/${participantId}/admit`, { method: 'POST' })
       await refreshWaitingRoom()
     } catch (error) {
-      toast.push(error instanceof Error ? error.message : 'Could not admit participant.', 'error')
+      pushToast(error instanceof Error ? error.message : 'Could not admit participant.', 'error')
     }
   }
   const admitAll = async () => {
@@ -329,7 +329,7 @@ export default function MeetingRoom() {
       await apiRequest(`/meetings/${id}/waiting-room/admit-all`, { method: 'POST' })
       await refreshWaitingRoom()
     } catch (error) {
-      toast.push(error instanceof Error ? error.message : 'Could not admit participants.', 'error')
+      pushToast(error instanceof Error ? error.message : 'Could not admit participants.', 'error')
     }
   }
   const toggleMic = () => {
@@ -384,7 +384,7 @@ export default function MeetingRoom() {
       getSocket()?.emit('participant:media-state', { meetingId: id, isVideoOn: true })
       setMediaError(senderUpdateFailed ? 'Camera is on, but video did not update for every participant.' : null)
     } catch (error) {
-      toast.push(error instanceof Error ? error.message : 'Could not turn on the camera.', 'error')
+      pushToast(error instanceof Error ? error.message : 'Could not turn on the camera.', 'error')
     }
   }
   const shareScreen = async () => {
@@ -399,7 +399,7 @@ export default function MeetingRoom() {
       getSocket()?.emit('screen:start', { meetingId: id })
       setSharing(true)
     } catch {
-      toast.push('Screen sharing was cancelled or unavailable.', 'info')
+      pushToast('Screen sharing was cancelled or unavailable.', 'info')
     }
   }
   const stopScreenShare = () => {
@@ -417,7 +417,7 @@ export default function MeetingRoom() {
     const content = chatText.trim()
     if (!content) return
     getSocket()?.emit('meeting-chat:send', { meetingId: id, content }, (ack: any) => {
-      if (!ack?.ok) toast.push(ack?.message || 'Could not send message.', 'error')
+      if (!ack?.ok) pushToast(ack?.message || 'Could not send message.', 'error')
     })
     setChatText('')
   }
@@ -435,15 +435,15 @@ export default function MeetingRoom() {
       getSocket()?.emit('meeting:ended', { meetingId: id })
       navigate('/app/meetings')
     } catch (error) {
-      toast.push(error instanceof Error ? error.message : 'Could not end meeting.', 'error')
+      pushToast(error instanceof Error ? error.message : 'Could not end meeting.', 'error')
     }
   }
   const copyInvite = async () => {
     try {
       await navigator.clipboard.writeText(meeting?.shareUrl || `${window.location.origin}/meeting/${id}`)
-      toast.push('Invitation link copied.')
+      pushToast('Invitation link copied.')
     } catch {
-      toast.push('Could not copy invitation link.', 'error')
+      pushToast('Could not copy invitation link.', 'error')
     }
   }
   const attachRemoteVideo = (userId: string, element: HTMLVideoElement | null) => {

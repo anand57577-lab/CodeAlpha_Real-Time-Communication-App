@@ -27,17 +27,17 @@ export default function Meetings() {
   const [createdMeeting, setCreatedMeeting] = useState<CreatedMeeting | null>(null)
   const [selectedMeeting, setSelectedMeeting] = useState<MeetingHistoryItem | null>(null)
   const currentUser = useAppStore((state) => state.user)
-  const navigate = useNavigate(); const toast = useToast()
+  const navigate = useNavigate(); const pushToast = useToast((state) => state.push)
   const loadMeetings = useCallback(async () => {
     setLoading(true)
     try {
       setMeetings(await apiRequest<MeetingHistoryItem[]>('/meetings/history'))
     } catch (error) {
-      toast.push(error instanceof Error ? error.message : 'Could not load meeting history.', 'error')
+      pushToast(error instanceof Error ? error.message : 'Could not load meeting history.', 'error')
     } finally {
       setLoading(false)
     }
-  }, [toast])
+  }, [pushToast])
   useEffect(() => {
     void loadMeetings()
   }, [loadMeetings])
@@ -51,7 +51,7 @@ export default function Meetings() {
         ...items.filter((item) => item.id !== meeting.id),
       ])
     } catch (error) {
-      toast.push(error instanceof Error ? error.message : 'Could not create meeting.', 'error')
+      pushToast(error instanceof Error ? error.message : 'Could not create meeting.', 'error')
     } finally {
       setCreating(false)
     }
@@ -63,7 +63,7 @@ export default function Meetings() {
       await apiRequest(`/meetings/${createdMeeting.meetingCode}/start`, { method: 'POST' })
       navigate(`/app/meeting/${createdMeeting.meetingCode}`)
     } catch (error) {
-      toast.push(error instanceof Error ? error.message : 'Could not start meeting.', 'error')
+      pushToast(error instanceof Error ? error.message : 'Could not start meeting.', 'error')
     } finally {
       setStartingCreated(false)
     }
@@ -76,7 +76,7 @@ export default function Meetings() {
       setSelectedMeeting(null)
       navigate(`/app/meeting/${meeting.meetingCode}`)
     } catch (error) {
-      toast.push(error instanceof Error ? error.message : 'Could not start meeting.', 'error')
+      pushToast(error instanceof Error ? error.message : 'Could not start meeting.', 'error')
     } finally {
       setStartingMeetingId(null)
     }
@@ -84,13 +84,13 @@ export default function Meetings() {
   const copyText = async (value: string, label: string) => {
     try {
       await navigator.clipboard.writeText(value)
-      toast.push(`${label} copied.`)
+      pushToast(`${label} copied.`)
     } catch {
-      toast.push(`Could not copy ${label.toLowerCase()}.`, 'error')
+      pushToast(`Could not copy ${label.toLowerCase()}.`, 'error')
     }
   }
   return <PullToRefresh onRefresh={loadMeetings}><><PageHeader eyebrow="BRING EVERYONE TOGETHER" title="Meetings" description="A good conversation can move anything forward." action={<Button onClick={() => setModal(true)}><Plus size={17}/> New meeting</Button>}/>
-    <div className="meeting-action-grid"><button className="meeting-action-card action-yellow" onClick={() => { setTitle('Instant meeting'); setModal(true) }}><span className="action-icon"><Video/></span><b>Start an instant meeting</b><small>Open a room and invite your people.</small><ArrowUpRight/></button><div className="meeting-action-card"><span className="action-icon action-purple"><Users/></span><b>Join with a meeting ID</b><small>Have a link or room code? Enter it here.</small><div className="join-inline"><input value={joinId} onChange={e => setJoinId(e.target.value)} placeholder="e.g. room-4821"/><button onClick={() => joinId.trim() ? navigate(`/app/meeting/${joinId.trim()}`) : toast.push('Enter a meeting ID first.', 'error')}>Join <ArrowUpRight size={14}/></button></div></div></div>
+    <div className="meeting-action-grid"><button className="meeting-action-card action-yellow" onClick={() => { setTitle('Instant meeting'); setModal(true) }}><span className="action-icon"><Video/></span><b>Start an instant meeting</b><small>Open a room and invite your people.</small><ArrowUpRight/></button><div className="meeting-action-card"><span className="action-icon action-purple"><Users/></span><b>Join with a meeting ID</b><small>Have a link or room code? Enter it here.</small><div className="join-inline"><input value={joinId} onChange={e => setJoinId(e.target.value)} placeholder="e.g. room-4821"/><button onClick={() => joinId.trim() ? navigate(`/app/meeting/${joinId.trim()}`) : pushToast('Enter a meeting ID first.', 'error')}>Join <ArrowUpRight size={14}/></button></div></div></div>
     <section className="panel"><div className="panel-heading"><div><span className="eyebrow">YOUR SCHEDULE</span><h3>All meetings</h3></div><span className="text-xs text-muted">{loading ? <RingLoader size={15} label="Loading meetings"/> : `${meetings.length} meetings`}</span></div>{loading ? <div style={{ padding: 16 }}><SkeletonRows count={4}/></div> : meetings.map((m) => {
       const status = m.status === 'ACTIVE' ? 'Live' : m.status === 'CREATED' ? 'Upcoming' : 'Completed'
       const when = new Date(m.scheduledAt || m.createdAt)

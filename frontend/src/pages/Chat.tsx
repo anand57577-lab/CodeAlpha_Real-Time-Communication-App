@@ -76,7 +76,7 @@ export default function Chat() {
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const messagesContainerRef = useRef<HTMLDivElement>(null)
   const typingTimerRef = useRef<number | null>(null)
-  const toast = useToast()
+  const pushToast = useToast((state) => state.push)
   const navigate = useNavigate()
 
   const loadConversations = useCallback(async () => {
@@ -85,12 +85,12 @@ export default function Chat() {
       setConversations(list)
       return list
     } catch (err) {
-      toast.push(err instanceof Error ? err.message : 'Unable to load conversations.', 'error')
+      pushToast(err instanceof Error ? err.message : 'Unable to load conversations.', 'error')
       return []
     } finally {
       setLoadingConvos(false)
     }
-  }, [setConversations, toast])
+  }, [setConversations, pushToast])
 
   useEffect(() => {
     loadConversations()
@@ -158,12 +158,12 @@ export default function Chat() {
         setHasMore(data.hasMore)
         setNextCursor(data.nextCursor)
       } catch (err) {
-        toast.push(err instanceof Error ? err.message : 'Unable to load messages.', 'error')
+        pushToast(err instanceof Error ? err.message : 'Unable to load messages.', 'error')
       } finally {
         setLoadingMessages(false)
       }
     },
-    [setMessages, toast]
+    [setMessages, pushToast]
   )
   const loadEarlierMessages = useCallback(() => {
     if (selectedConvo && nextCursor && !loadingMessages) {
@@ -387,7 +387,7 @@ export default function Chat() {
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
       }, 40)
     } catch (err) {
-      toast.push(err instanceof Error ? err.message : 'Failed to send message.', 'error')
+      pushToast(err instanceof Error ? err.message : 'Failed to send message.', 'error')
     } finally {
       setSending(false)
     }
@@ -415,7 +415,7 @@ export default function Chat() {
         url: uploaded.url,
       })
     } catch (err) {
-      toast.push(err instanceof Error ? err.message : 'Failed to upload attachment.', 'error')
+      pushToast(err instanceof Error ? err.message : 'Failed to upload attachment.', 'error')
     } finally {
       setUploadingFile(false)
       if (fileInputRef.current) fileInputRef.current.value = ''
@@ -435,7 +435,7 @@ export default function Chat() {
       setMessages(messages.map((m) => (m.id === updated.id ? updated : m)))
       setEditingId(null)
     } catch (err) {
-      toast.push(err instanceof Error ? err.message : 'Could not edit message.', 'error')
+      pushToast(err instanceof Error ? err.message : 'Could not edit message.', 'error')
     }
   }
 
@@ -453,7 +453,7 @@ export default function Chat() {
         )
       )
     } catch (err) {
-      toast.push(err instanceof Error ? err.message : 'Could not delete message.', 'error')
+      pushToast(err instanceof Error ? err.message : 'Could not delete message.', 'error')
     }
   }
 
@@ -463,17 +463,17 @@ export default function Chat() {
       const list = await apiRequest<User[]>('/users')
       setContacts(list)
     } catch {
-      toast.push('Unable to load contacts.', 'error')
+      pushToast('Unable to load contacts.', 'error')
     }
   }
 
   const createConversation = async () => {
     if (newType === 'DIRECT' && selectedMembers.length !== 1) {
-      toast.push('Select one person for a direct message.', 'error')
+      pushToast('Select one person for a direct message.', 'error')
       return
     }
     if (newType === 'GROUP' && (!groupTitle.trim() || selectedMembers.length === 0)) {
-      toast.push('Enter a group name and select at least one member.', 'error')
+      pushToast('Enter a group name and select at least one member.', 'error')
       return
     }
     setCreatingConvo(true)
@@ -493,7 +493,7 @@ export default function Chat() {
       setGroupTitle('')
       setSelectedMembers([])
     } catch (err) {
-      toast.push(err instanceof Error ? err.message : 'Could not create conversation.', 'error')
+      pushToast(err instanceof Error ? err.message : 'Could not create conversation.', 'error')
     } finally {
       setCreatingConvo(false)
     }
@@ -514,7 +514,7 @@ export default function Chat() {
       })
       navigate(`/app/meeting/${meeting.meetingCode}`)
     } catch (err) {
-      toast.push(err instanceof Error ? err.message : 'Could not start meeting.', 'error')
+      pushToast(err instanceof Error ? err.message : 'Could not start meeting.', 'error')
     }
   }
 
@@ -545,7 +545,7 @@ export default function Chat() {
       a.remove()
       URL.revokeObjectURL(objectUrl)
     } catch {
-      toast.push('Unable to download attachment.', 'error')
+      pushToast('Unable to download attachment.', 'error')
     } finally {
       setDownloadingAttachmentId(null)
     }

@@ -16,7 +16,7 @@ export default function Files() {
   const [downloadingId, setDownloadingId] = useState<string | null>(null)
   const [progress, setProgress] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
-  const toast = useToast()
+  const pushToast = useToast((state) => state.push)
 
   const loadFiles = useCallback(async () => {
     setLoading(true)
@@ -24,11 +24,11 @@ export default function Files() {
       const list = await apiRequest<UploadedFileItem[]>('/uploads')
       setItems(list)
     } catch (err) {
-      toast.push(err instanceof Error ? err.message : 'Unable to load files.', 'error')
+      pushToast(err instanceof Error ? err.message : 'Unable to load files.', 'error')
     } finally {
       setLoading(false)
     }
-  }, [toast])
+  }, [pushToast])
 
   useEffect(() => {
     loadFiles()
@@ -43,9 +43,9 @@ export default function Files() {
       formData.append('file', file)
       const created = await apiUpload<UploadedFileItem>('/uploads', formData, setProgress)
       setItems((prev) => [created, ...prev])
-      toast.push(`${file.name} uploaded to shared files.`)
+      pushToast(`${file.name} uploaded to shared files.`)
     } catch (err) {
-      toast.push(err instanceof Error ? err.message : 'Upload failed.', 'error')
+      pushToast(err instanceof Error ? err.message : 'Upload failed.', 'error')
     } finally {
       setUploading(false)
       if (inputRef.current) inputRef.current.value = ''
@@ -80,7 +80,7 @@ export default function Files() {
       a.remove()
       URL.revokeObjectURL(objectUrl)
     } catch (err) {
-      toast.push(err instanceof Error ? err.message : 'Unable to download file.', 'error')
+      pushToast(err instanceof Error ? err.message : 'Unable to download file.', 'error')
     } finally {
       setDownloadingId(null)
     }
