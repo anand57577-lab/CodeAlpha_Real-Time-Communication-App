@@ -93,7 +93,7 @@ Use `npm run prisma:migrate` for local development and `npm run prisma:deploy` f
 - This repository does not include Docker, Compose, or provider-specific deployment manifests.
 
 AUTHOR:
-S ANAND
-CSE Student
-KARE
-sanandportfolio.netlify.app
+- S ANAND
+- CSE Student
+- KARE
+- sanandportfolio.netlify.app
